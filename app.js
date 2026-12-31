@@ -232,8 +232,10 @@ const SHOWS = {
     await keep(new Promise(done => m.querySelector('.row').append(...L.map(([w, a, s, c]) => { const b = el('btn', '', 'button'); b.textContent = `"${w}"`; b.onclick = () => { if (t !== tok) return; $('#hand').style.transform = `rotate(${a}deg)`; m.querySelector('.said').textContent = s; crowd(c); navigator.vibrate?.(a > 0 ? [40, 40, 90] : 20); S.flash = a > 40 ? [1, .1, .05] : S.flash; seen.add(w); if (seen.size === 3) setTimeout(done, reel(3400)); }; return b; }))));
     clear(); await wait(300);
 
-    r = receipt(); r.add('Your calls', 'h'); const C = [0, ['Actual talking', 45], ['Staring at ceilings', 25], ['"Can you hear me?"', 15], ['Saying goodnight', 10], ['"You hang up first"', 5]];
-    await say('08', { onCue(i) { if (C[i]) r.add(`<span>${C[i][0]}</span><b>${C[i][1]}%</b>`, i === 1 ? 'r' : ''); if (i === 6) { r.add('<span>Hung up first</span><b>nobody</b>', 'r'); } } }); r.add('Thank you for never hanging up', 'c r'); await wait(1700); clear();
+    r = receipt(); r.add('Your calls', 'h'); const C = { 2: ['Staring at ceilings', 25], 3: ['"Can you hear me?"', 15], 4: ['Saying goodnight', 10] };
+    await say('08', { only: [0, 2, 3, 4], onCue(i) { if (C[i]) r.add(`<span>${C[i][0]}</span><b>${C[i][1]}%</b>`, i === 2 ? 'r' : ''); } }); hush();
+    r.add('<span>And the other half</span><b>. . .</b>', 'r'); const roll = fx('drumroll', { bus: crowdBus, v: .8 }); await wait(1900); roll.stop();
+    r.add('<b class="huge red">50%</b>', 'c'); r.add('arguing about dumb things', 'c'); fx('rimshot', { v: .7, bus: crowdBus }); crowd('laugh4'); await wait(3400); r.add('Would call again', 'c r'); await wait(2000); clear();
 
     const q = el('duel', '<h2>Who loves the other more?</h2><button class="btn" id="yes" style="left:5%;top:42%">Nourah</button><button class="btn" id="no" style="left:calc(95% - 116px);top:42%">Youssef</button><p></p>'); props.append(q);
     const no = $('#no'), yes = $('#yes'), note = q.querySelector('p'); let k = 0, ran = 0; const lines = ['Oops.', 'Technical issue.', 'So close.', 'That button is shy.', 'Try the other one.', 'It has a flight to catch.', 'Still no.', 'Nourah, there are two buttons.', 'It can do this all night.', 'The other one is right there.'];
