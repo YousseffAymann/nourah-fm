@@ -46,15 +46,18 @@ function loop(name, file, v = 0, pan = 0, dest = null) {            // endless a
 const amb = (n, v, t) => loops[n] && glide(loops[n].g, v, t);
 const pan = (n, v, t = 2) => loops[n]?.p.pan && loops[n].p.pan.setTargetAtTime(v, ctx.currentTime, t / 3);
 let live = new Set();
+/* seconds of near silence at the start of each recording: skipped, so a reaction lands exactly when it should */
+const LEAD = { laugh1: .1, laugh2: .42, laugh3: .08, laugh4: .95, clap: .1, applause: .4, cheer: .4, aww: .07, ouch: 1, roar: .6, fanfare: .14, newsflip: .22, page: .2, shutter: .06, sparkle: .2, tick: .09, match: .09, thunder: .08, fw_a: .12, fw_b: .62, fw_c: .08, clunk: .02 };
+const lat = () => Math.min(.5, ctx.outputLatency || 0);              // wireless headphones play late; the pictures wait for them
 function fx(name, { v = 1, bus = sfxBus, at = 0, rate = 1, pan = 0, max = 0 } = {}) {
-  const h = { stop() {}, fade() {} }; if (!ctx) return h;
-  load(`a/${name}.mp3`).then(b => { if (h.dead) return; const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; s.playbackRate.value = rate; g.gain.value = v;
+  const h = { stop() {}, fade() {} }, asked = performance.now(); if (!ctx) return h;
+  load(`a/${name}.mp3`).then(b => { if (h.dead || performance.now() - asked > 1500) return; const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; s.playbackRate.value = rate; g.gain.value = v;
     if (pan && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = pan; s.connect(g).connect(p).connect(bus); } else s.connect(g).connect(bus);
-    s.start(ctx.currentTime + at); if (max) { g.gain.setTargetAtTime(0, ctx.currentTime + at + max, .12); s.stop(ctx.currentTime + at + max + .8); }
+    const n = ctx.currentTime + at, skip = LEAD[name] || 0; if (skip) { g.gain.setValueAtTime(0, n); g.gain.linearRampToValueAtTime(v, n + .02); } s.start(n, skip); if (max) { g.gain.setTargetAtTime(0, ctx.currentTime + at + max, .12); s.stop(ctx.currentTime + at + max + .8); }
     h.fade = (to, t = .5) => glide(g, to, t); h.stop = () => { glide(g, 0, .2); try { s.stop(ctx.currentTime + .35); } catch {} }; live.add(h); s.onended = () => live.delete(h); }).catch(() => {});
   h.stop = () => { h.dead = true; }; return h;
 }
-const HOLD = { laugh1: 1.9, laugh2: 2.5, laugh3: 2.3, laugh4: 3, clap: 2.4, applause: 3.4, cheer: 2.4, aww: 1.7, ouch: 1.7, drumroll: 2.7, roar: 4 };
+const HOLD = { laugh1: 1.7, laugh2: 2, laugh3: 2.1, laugh4: 2.6, clap: 2.1, applause: 3, cheer: 1.9, aww: 1.5, ouch: 1.6, drumroll: 2.7, roar: 4 };
 const LOUD = { laugh1: 1, laugh2: .95, laugh3: 1.05, laugh4: 1, clap: .8, applause: .9, cheer: 1, aww: 1.1, ouch: 1, drumroll: .9, roar: 1 };
 let lastCrowd = null;
 function crowd(n) {                                                  // the room reacts; the tail stays underneath the next line
@@ -72,17 +75,17 @@ async function music(name, v = .3, { from = 0, loop = true, fade = 1.2 } = {}) {
 /* ---------- words ---------- */
 const cap = $('#cap'), line = $('#line'), who = $('#who'); let shown = null;
 function words(c, name) { if (c === shown) return; shown = c; cap.classList.add('on'); who.textContent = name; line.dir = 'auto'; line.replaceChildren(...c[2].split(' ').flatMap(w => { const s = document.createElement('span'); s.textContent = w; s.dir = 'auto'; return [s, ' ']; })); }
-function sing(c, t) { let n = 0; const p = (t - c[0]) / Math.max(.25, c[1] - c[0]) * c[2].length; for (const s of line.children) { s.classList.toggle('on', p >= n - 1); n += s.textContent.length + 1; } }
+function sing(c, t) { let n = 0; const w = c[5]; if (w) { [...line.children].forEach((s, i) => s.classList.toggle('on', t >= w[i] - .05)); return; } const p = (t - c[0]) / Math.max(.25, c[1] - c[0]) * c[2].length; for (const s of line.children) { s.classList.toggle('on', p >= n - 1); n += s.textContent.length + 1; } }
 function hush() { shown = null; cap.classList.remove('on'); line.replaceChildren(); who.textContent = ''; }
 
 /* ---------- voices ---------- */
 let voice = null, talking = false;
 const TINT = { host: [1, .66, .3], you: [1, .42, .5] };
 function speak(buf, a, b, cues, name, onCue) {
-  const t = tok; return keep(new Promise(done => {
-    const s = ctx.createBufferSource(); s.buffer = buf; s.connect(voiceIn); const t0 = ctx.currentTime + .02; talking = true; voice = s; let said = -1, over = false;
-    s.playbackRate.value = FM.fast; s.start(t0, a, Math.max(.05, b - a));
-    const tick = () => { if (over || t !== tok) return; const now = a + Math.max(0, ctx.currentTime - t0) * FM.fast; let k = -1; cues.forEach((c, i) => { if (now >= c[0] - .12) k = i; }); if (k >= 0) { if (k !== said) { said = k; onCue?.(cues[k][4] ?? k); } words(cues[k], name); sing(cues[k], now); } requestAnimationFrame(tick); }; tick();
+  lastCrowd?.fade(.2, .5); const t = tok; return keep(new Promise(done => {
+    const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buf; s.connect(g).connect(voiceIn); const t0 = ctx.currentTime + .02, dur = Math.max(.05, b - a), fin = t0 + dur / FM.fast; g.gain.setValueAtTime(1, Math.max(t0, fin - .05)); g.gain.linearRampToValueAtTime(0, fin); talking = true; voice = s; let said = -1, over = false;
+    s.playbackRate.value = FM.fast; s.start(t0, a, dur);
+    const tick = () => { if (over || t !== tok) return; const now = a + Math.max(0, ctx.currentTime - lat() - t0) * FM.fast; let k = -1; cues.forEach((c, i) => { if (now >= c[0] - .08) k = i; }); if (k >= 0) { if (k !== said) { said = k; onCue?.(cues[k][4] ?? k); } words(cues[k], name); sing(cues[k], now); } requestAnimationFrame(tick); }; tick();
     const end = () => { if (over) return; over = true; if (voice === s) { talking = false; voice = null; } if (t === tok) for (const e of line.children) e.classList.add('on'); done(); };
     s.onended = end;
   }));
@@ -93,18 +96,21 @@ async function say(n, { only, onCue, last = 0 } = {}) {
   const use = (only || all.map((_, i) => i)); if (muWant) glide(musicG, muBed * .45, .3);
   let i = 0; while (i < use.length) {
     let j = i; while (j + 1 < use.length && use[j + 1] === use[j] + 1 && !all[use[j]][3]) j++;
-    const A = use[i], B = use[j], a = A ? Math.max(0, (all[A - 1][1] + all[A][0]) / 2, all[A][0] - .2) : 0, b = B + 1 < all.length ? Math.min((all[B][1] + all[B + 1][0]) / 2 + .05, all[B][1] + .4) : (n === '21' ? 2.6 : buf.duration);
-    await speak(buf, a, b, all.slice(A, B + 1).map((c, k) => [c[0], c[1], c[2], c[3], A + k]), 'Your host', onCue);
+    const A = use[i], B = use[j], a = A ? Math.max((all[A - 1][1] + all[A][0]) / 2, all[A][0] - .12) : Math.max(0, all[0][0] - .1), b = Math.min(all[B][1] + (all[B][3] ? .14 : .3), B + 1 < all.length ? (all[B][1] + all[B + 1][0]) / 2 : buf.duration);
+    await speak(buf, a, b, all.slice(A, B + 1).map((c, k) => [c[0], c[1], c[2], c[3], A + k, W[n][A + k]]), 'Your host', onCue);
     const r = all[B][3]; if (r) { crowd(r); await wait(HOLD[r] * 1000); } else if (j + 1 < use.length) await wait(180); i = j + 1;
   }
-  delete bufs[`a/h${n}.mp3`]; if (last) await wait(last); if (muWant) glide(musicG, muBed, .8);
+  if (last) await wait(last); if (muWant) glide(musicG, muBed, .8);
 }
 let muBed = .3;
+const TRIM = { hello: [.48, 2.4], memory: [.15, 36.95], song: [.18, 9.8], message: [.14, 105.05] };
+/* run something when a certain word of a host line is spoken */
+const onWord = (n, i, w, f) => { const t = tok; setTimeout(() => t === tok && f(), reel((W[n][i][w] - W[n][i][0]) * 1000)); };
 /* Youssef; resolves false when that recording was not made */
 async function youssef(k, clean) {
   const v = SHOW.notes[k]; if (!v) return false; const buf = await keep(load(v).catch(() => null)); if (!buf) return false;
   hush(); body.classList.add('you'); who.textContent = 'Youssef'; cap.classList.add('on'); to(S, { tint: TINT.you }, 600); if (clean) { glide(radioG, 0, .5); glide(cleanG, 1.15, .5); } if (muWant) glide(musicG, muBed * .4, .4);
-  await speak(buf, 0, buf.duration, [], 'Youssef'); delete bufs[v]; hush(); if (clean) { glide(radioG, .78, .5); glide(cleanG, .22, .5); } if (muWant) glide(musicG, muBed, .8); await wait(350); body.classList.remove('you'); return true;
+  const [x, y] = TRIM[k] || [0, buf.duration]; await speak(buf, x, Math.min(y, buf.duration), [], 'Youssef'); hush(); if (clean) { glide(radioG, .78, .5); glide(cleanG, .22, .5); } if (muWant) glide(musicG, muBed, .8); await wait(350); body.classList.remove('you'); return true;
 }
 Scene.ticks.push(dt => { let l = 0; if (an && ctx.state === 'running') { an.getByteTimeDomainData(bins); let s = 0; for (const b of bins) s += (b - 128) ** 2; l = Math.min(1, Math.sqrt(s / bins.length) / 128 * 5.2); } S.level += ((talking ? l : 0) - S.level) * (l > S.level ? .45 : .14); });
 
@@ -187,9 +193,12 @@ async function atDial() {
   const next = STATIONS.find(s => !heard.has(s[1])) || STATIONS[0]; tell(`Tune to ${next[0].toFixed(1)}`, heard.size ? '' : 'Turn the big knob until the red line finds the signal.'); if (heard.size < 2) arrow(big, next[0] < F);
   const id = await tune(next[1]); untell(); return id;
 }
-async function onAir(z = 1) { panel.classList.remove('on'); to(S, { beam: 1 }, 1200); amb('rain', .3, 1.5); amb('fire1', .28, 1.5); amb('hiss', .03, 1); await cam1({ s: 1, z }, 2000); $('#skip').classList.add('on'); }
+async function onAir(z = 1) { panel.classList.remove('on'); to(S, { beam: 1 }, 1200); amb('rain', .3, 1.5); amb('fire1', .28, 1.5); amb('hiss', .03, 1); await cam1({ s: 1, z }, 2000); await keep(Promise.race([ready, new Promise(r => setTimeout(r, 15000))])); $('#skip').classList.add('on'); }
 
 /* ---------- stations ---------- */
+let ready = Promise.resolve(); const N = SHOW.notes, HV = (...n) => n.map(x => `a/h${x}.mp3`);
+const NEED = { news: HV('13', '01', '02'), guest: [...HV('03', '14', '15', '04', '16', '17'), N.hello, N.memory, N.argue], wrapped: HV('05', '06', '07', '08', '09'), photos: [...HV('18', '19', '10'), N.song], midnight: [...HV('20', '11', '21', '12'), N.message, 'a/roar.mp3', 'a/bell.mp3', 'a/fw_a.mp3', 'a/fw_b.mp3', 'a/fw_c.mp3', 'a/fw_d.mp3'] };
+const prepare = id => { ready = Promise.all(NEED[id].filter(Boolean).map(f => load(f).catch(() => {}))); };
 const Y = v => { const r = Scene.placed('b'); return r[1] + v * r[3]; };
 function receipt() {                                                 // paper climbs out of the back of the radio
   const slot = el('slot'), p = el('receipt'); slot.style.height = Y(.557) + 'px'; slot.append(p); props.append(slot); const hs = []; p.style.transform = 'translateY(100%)';
@@ -197,7 +206,7 @@ function receipt() {                                                 // paper cl
 }
 const SHOWS = {
   async news() {
-    muBed = .34; music('m526', .5); crowd('roar'); await onAir(); await wait(500); await say('13'); crowd('roar'); fx('fanfare', { v: .35, bus: crowdBus, max: 3.4 }); await wait(4300); await say('01', { only: [0, 1, 2, 3, 4] });
+    muBed = .34; music('m526', .5); crowd('roar'); await onAir(); await wait(500); await say('13'); crowd('roar'); fx('fanfare', { v: .35, bus: crowdBus, max: 3.4 }); await wait(3900); await say('01', { only: [0, 1, 2, 3, 4] });
     music(null, 0, { fade: 1 }); fx('sting', { v: .8, bus: crowdBus }); await wait(1300); let n;
     await say('02', { onCue(i) { if (i !== 1) return; fx('newsflip', { v: .7 }); n = el('news paper', `<h2>The Nourah Times</h2><div class="date"><span>31 December 2026</span><span>Late night edition</span></div><h3>${year(HER) > 2026 ? "She's in 2027. He's still in 2026." : 'Nourah to reach 2027 first. Youssef to follow.'}</h3><div class="cols"><div><img alt="Nourah and Youssef" src="${SHOW.best}"><small>The couple, before time separated them.</small></div><div><b>Nourah's time</b><span class="t" id="c1"></span><b>Youssef's time</b><span class="t" id="c2"></span><p style="margin-top:7px">Scientists confirm she was right before anyone asked the question.</p></div></div>`); props.append(n); const f = () => { if (!n.isConnected) return; $('#c1').textContent = time(HER); $('#c2').textContent = time(HIS); setTimeout(f, 5000); }; f(); } });
     crowd('applause'); await wait(2600);
@@ -213,9 +222,9 @@ const SHOWS = {
   },
   async wrapped() {
     fx('win', { v: .5, bus: crowdBus }); await onAir(); let r = receipt(); r.add('Nourah Wrapped', 'h'); r.add('Official 2026 results', 'c');
-    await say('05', { onCue(i) { if (i === 1) r.add('<span>Arguments</span><b>too many</b>', 'r'); if (i === 2) { r.add('<b class="huge red">99.99%</b>', 'c'); r.add('started by Nourah', 'c'); } if (i === 3) r.add('<span>Under investigation</span><b>0.01%</b>', 'r'); } });
+    await say('05', { onCue(i) { if (i === 1) r.add('<span>Arguments</span><b>too many</b>', 'r'); if (i === 2) onWord('05', 2, 2, () => { r.add('<b class="huge red">99.99%</b>', 'c'); r.add('started by Nourah', 'c'); }); if (i === 3) onWord('05', 3, 2, () => r.add('<span>Under investigation</span><b>0.01%</b>', 'r')); } });
     await button('Demand a recount'); const d = fx('drumroll', { bus: crowdBus, v: .8 }); r.add('<span>Recounting</span><b>. . .</b>', 'r'); await wait(1900); d.stop();
-    await say('06', { onCue(i) { if (i === 1) { r.add('<b class="huge red">100.01%</b>', 'c'); fx('rimshot', { v: .7, bus: crowdBus, at: .8 }); } if (i === 2) { r.add('<span>Times Youssef was right</span><b>1</b>', 'r'); r.add('<span>Times he apologized for it</span><b>1</b>'); } } });
+    await say('06', { onCue(i) { if (i === 1) { r.add('<b class="huge red">100.01%</b>', 'c'); fx('rimshot', { v: .7, bus: crowdBus, at: .72 / FM.fast }); } if (i === 2) { r.add('<span>Times Youssef was right</span><b>1</b>', 'r'); r.add('<span>Times he apologized for it</span><b>1</b>'); } } });
     await button('Fine'); clear();
 
     const m = el('meter', `<svg viewBox="0 0 300 214" role="img" aria-label="Danger meter"><defs><radialGradient id="mg" cx=".5" cy=".15" r=".95"><stop offset="0" stop-color="#ffdf94"/><stop offset=".6" stop-color="#f6a63c"/><stop offset="1" stop-color="#b8590f"/></radialGradient></defs><rect width="300" height="214" rx="17" fill="#1d0e06"/><rect x="9" y="9" width="282" height="196" rx="10" fill="url(#mg)"/><g fill="none" stroke-width="7"><path stroke="#3b1602" d="M55 88A118 118 0 0 1 187 46"/><path stroke="#c5240c" stroke-width="13" d="M187 46A118 118 0 0 1 245 88"/></g><text x="46" y="110">Safe</text><text x="124" y="34">Careful</text><text x="257" y="112" style="fill:#8d1204">Run</text><text x="150" y="197" style="font-size:18px">Danger level</text><path id="hand" d="M148 158L150 46L152 158Z" fill="#170802"/><circle cx="150" cy="160" r="12" fill="#170802"/></svg><p class="said"></p><div class="row"></div>`); props.append(m);
@@ -241,11 +250,11 @@ const SHOWS = {
     const reel = el('reel'); reel.tabIndex = 0; reel.setAttribute('role', 'group'); reel.setAttribute('aria-label', 'Photos');
     const card = ([f, pos, a, b], i) => { const p = el('pola', `<div><div class="face"><div class="im"><img alt="" draggable="false"></div><div class="hand"></div></div><div class="face back"><div class="hand"></div></div></div>`, 'button'); p.style.setProperty('--r', [-2.4, 1.8, -1.2, 2.6, -2, 1.4, -1.6][i % 7] + 'deg'); const im = p.querySelector('img'); im.src = f; im.alt = a; im.style.setProperty('--p', pos); const h = p.querySelectorAll('.hand'); h[0].textContent = a; h[1].textContent = b || ''; return p; };
     SHOW.photos.forEach((d, i) => { const p = card(d, i); p.onclick = () => { p.classList.toggle('flip'); fx('page', { v: .8 }); if (p.classList.contains('flip') && !p.dataset.l) { p.dataset.l = 1; crowd(['laugh1', 'laugh2', 'laugh3', 'laugh4'][i % 4]).fade(.6, .1); } }; reel.append(p); });
-    const s = card(SHOW.cursed, 5); s.classList.add('secret'); s.querySelector('.back').remove(); s.querySelector('.im').append(el('seal', '<span><b>Top secret</b>Hold to open.<br>You were warned.</span>')); let shot = false;
-    const open = v => { if (v && !shot) { shot = true; fx('shutter', { v: .8 }); setTimeout(() => crowd('laugh4'), 350); } s.classList.toggle('open', v); }; s.addEventListener('pointerdown', () => open(true)); for (const e of ['pointerup', 'pointerleave', 'pointercancel']) s.addEventListener(e, () => open(false)); s.addEventListener('contextmenu', e => e.preventDefault()); s.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(!s.classList.contains('open')); } }); reel.append(s);
+    const s = card(SHOW.cursed, 5); s.classList.add('secret'); s.querySelector('.back').remove(); s.querySelector('.im').append(el('seal', '<span><b>Top secret</b>Classified by Youssef.<br>Hold to open.</span>')); let shot = false;
+    const open = () => { if (shot) return; shot = true; fx('shutter', { v: .8 }); setTimeout(() => crowd('aww'), 1500); s.classList.add('open'); const t = $('.foot:not(.btn)'); if (t) t.textContent = ''; }; let held; s.addEventListener('pointerdown', () => { held = setTimeout(open, 380); s.classList.add('press'); }); for (const e of ['pointerup', 'pointerleave', 'pointercancel']) s.addEventListener(e, () => { clearTimeout(held); s.classList.remove('press'); }); s.addEventListener('contextmenu', e => e.preventDefault()); s.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }); reel.append(s);
     const eye = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting && !e.target.dataset.d) { e.target.dataset.d = 1; e.target.querySelector('.face').classList.add('dev'); fx('page', { v: .35 }); } }), { root: reel, threshold: .6 }); reel.querySelectorAll('.pola').forEach(p => eye.observe(p));
     props.append(reel); reel.addEventListener('keydown', e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); reel.scrollBy({ left: d * reel.firstChild.offsetWidth, behavior: 'smooth' }); } });
-    const tip = el('foot', 'Tap to flip. Swipe for the next one.'); tip.style.cssText = 'bottom:max(92px,12.5vh);color:#ffe2b4;text-shadow:0 0 10px #000'; props.append(tip);
+    const tip = el('foot', 'Tap to flip. Swipe for the next one.'); tip.style.cssText = 'bottom:max(92px,12.5vh);color:#ffe2b4;text-shadow:0 0 10px #000'; props.append(tip); new IntersectionObserver(es => { tip.textContent = es[0].isIntersecting ? 'Press and hold this one.' : 'Tap to flip. Swipe for the next one.'; if (shot && es[0].isIntersecting) tip.textContent = ''; }, { root: reel, threshold: .6 }).observe(s);
     await wait(6000); await button('Back to the radio'); reel.style.transition = 'opacity .6s'; reel.style.opacity = 0; tip.remove(); await wait(500);
   },
   async midnight() {
@@ -256,12 +265,15 @@ const SHOWS = {
     to(S, { rain: 0 }, 5000); amb('rain', 0, 5); await wait(3800); await say('21'); hush(); cam1({ z: 1.32, fy: .14 }, 6500); to(S, { dim: .85 }, 3000); await wait(1200);
     /* ten seconds */
     const buf = await keep(load('a/h21.mp3')), src = ctx.createBufferSource(), t0 = ctx.currentTime + .05; src.buffer = buf; src.connect(voiceIn); src.playbackRate.value = FM.fast; src.start(t0, COUNT[0] - .1); voice = src; talking = true; const at = s => (s - COUNT[0] + .1) * 1000;
-    load('a/roar.mp3'); load('a/bell.mp3'); blob('a/m599.mp3'); const c = $('#count');
-    for (let i = 0; i < 10; i++) { await until(t0, at(COUNT[i])); const b = document.createElement('b'); b.textContent = 10 - i; c.replaceChildren(b); fx('clunk', { v: .6, rate: .5 }); if (i === 4) crowd('clap'); if (i === 7) crowd('cheer'); navigator.vibrate?.(20); }
+    blob('a/m599.mp3'); const c = $('#count');
+    for (let i = 0; i < 10; i++) { await until(t0, at(COUNT[i])); fx('clunk', { v: .6, rate: .5 }); await keep(new Promise(r => setTimeout(r, lat() * 1000))); const b = document.createElement('b'); b.textContent = 10 - i; c.replaceChildren(b); if (i === 4) crowd('clap'); if (i === 7) crowd('cheer'); navigator.vibrate?.(20); }
     await until(t0, at(NEWYEAR)); c.replaceChildren(); words([0, 1, 'Happy New Year!'], 'Everyone'); sing(shown, 9); party(); crowd('roar'); fx('bell', { v: .5, bus: vol }); muBed = .5; music('m599', .5, { fade: .6 }); to(S, { dim: 1.08, party: 1 }, 600); cam1({ z: 1, fy: .5 }, 9000);
     await wait(3600); talking = false; fx('cheer', { bus: crowdBus }); await wait(5200); hush(); await wait(2500); S.party = 1; await say('12'); await wait(1600); hush(); heard.add('midnight');
     const a = year(HER), b = year(HIS), l = el('last'); l.innerHTML = `<small>${b >= 2027 ? 'You got to 2027 one hour before me.' : a > b ? "You're in 2027. I'm still in 2026." : 'You get to 2027 one hour before me.'}</small>${b >= 2027 ? 'You waited for me.' : 'Wait for me there.'}<small>See you on 6 January.<b>Youssef</b></small>`;  props.append(l);
-    const k = el('ticket paper', '<div class="go"><span>Nourah</span><i></i><span>Youssef</span></div><dl><dt>Date</dt><dd>6 January</dd><dt>Seat</dt><dd>Next to him</dd><dt>Hours apart</dt><dd>Zero</dd></dl><div class="cd"></div>'); props.append(k); fx('page', { v: .9 }); const tap = el('taps', 'Tap the sky for more fireworks'); props.append(tap); setTimeout(() => tap.remove(), 9000);
+    const k = el('ticket', `<header><svg viewBox="0 0 64 40" aria-hidden="true"><path d="M2 25C15 27 24 23 31 14C36 7 45 2 62 1C52 5 47 10 45 16C50 14 55 14 60 16C52 17 47 21 42 27C35 35 22 38 9 34C17 34 23 32 27 29C18 31 9 30 2 25Z"/></svg><b>Kuwait Airways<span lang="ar" dir="rtl">الخطوط الجوية الكويتية</span></b><em>Boarding pass</em></header>
+  <div class="route"><p><b>KWI</b>Kuwait</p><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12c0-.9-.8-1.6-1.8-1.6h-5.4L9.6 2H7.4l2.6 8.400H5L3.300 8H1.600l1 4-1 4h1.700L5 13.600h5L7.400 22h2.200l5.200-8.400h5.400c1 0 1.800-.7 1.800-1.600Z"/></svg></i><p><b>CAI</b>Cairo</p></div>
+  <dl><div><dt>Passenger</dt><dd>Nourah</dd></div><div><dt>Date</dt><dd>6 Jan 2027</dd></div><div><dt>Flight</dt><dd>KU 2027</dd></div><div><dt>Seat</dt><dd>Next to him</dd></div><div><dt>Meeting you</dt><dd>Youssef</dd></div><div><dt>Hours apart</dt><dd>Zero</dd></div></dl>
+  <footer><div class="cd"></div><s aria-hidden="true"></s></footer>`); props.append(k); fx('page', { v: .9 }); const tap = el('taps', 'Tap the sky for more fireworks'); props.append(tap); setTimeout(() => tap.remove(), 9000);
     const go = () => { if (!k.isConnected) return; const s = Math.floor((new Date(SHOW.arrival) - Date.now()) / 1000); k.querySelector('.cd').innerHTML = s <= 0 ? '<span style="margin:auto;font-size:22px;font-weight:600">No more counting. You\'re here.</span>' : [[s / 86400, 'days'], [s / 3600 % 24, 'hours'], [s / 60 % 60, 'minutes'], [s % 60, 'seconds']].map(([v, n]) => `<span><b>${Math.floor(v)}</b>${n}</span>`).join(''); setTimeout(go, 1000); }; go();
     props.style.pointerEvents = 'auto'; props.onpointerdown = e => { if (e.target.closest('.ticket')) return; const r = Scene.placed('b'), x = ((e.clientX - r[0]) / r[2] - .184) / .633, y = ((e.clientY - r[1]) / r[3] - .127) / .431 * 1.32; Scene.firework(Math.min(.92, Math.max(.08, x)), Math.min(.6, Math.max(.06, y)), .8); setTimeout(boom, 560); };
     drawScale(); await new Promise(() => {});
@@ -280,10 +292,10 @@ const skip = el('quiet', 'Skip', 'button'); skip.id = 'skip'; skip.style.cssText
 let leave = null; skip.onclick = () => leave?.();
 async function evening() {
   for (;;) {
-    tok = {}; const id = await atDial(); lastStation = id; tok = {};
+    tok = {}; const id = await atDial(); lastStation = id; tok = {}; prepare(id);
     const res = await new Promise(r => { leave = () => r('skip'); SHOWS[id]().then(r); });
     leave = null; tok = {}; stopVoice(); live.forEach(h => h.fade(0, .5)); music(null, 0, { fade: .8 }); glide(radioG, .78, .1); glide(cleanG, .22, .1); body.classList.remove('you'); cap.classList.remove('sky'); $('#count').replaceChildren();
-    if (res !== 'again') heard.add(id); clear();
+    for (const f of NEED[id]) delete bufs[f]; if (res !== 'again') heard.add(id); clear();
   }
 }
 const enter = $('#enter');
@@ -292,7 +304,7 @@ Scene.start(img).then(() => { setVolQuiet(); enter.disabled = false; enter.textC
 }).catch(e => { console.error(e); enter.textContent = 'This browser can\'t show the room. Try Chrome or Safari.'; });
 function setVolQuiet() { knobV.firstChild.style.transform = 'rotate(-135deg)'; drawScale(); }
 enter.onclick = async () => { enter.disabled = true; audioOn();
-  const need = ['roar', 'laugh1', 'laugh2', 'laugh3', 'laugh4', 'clap', 'applause', 'cheer', 'aww', 'ouch', 'drumroll', 'fanfare', 'sting', 'newsflip', 'page']; setTimeout(() => { need.forEach(f => load(`a/${f}.mp3`).catch(() => {})); blob('a/m526.mp3'); blob('a/m40.mp3'); }, 1500); setTimeout(() => { Object.keys(H).forEach(n => blob(`a/h${n}.mp3`).catch(() => {})); Object.values(SHOW.notes).forEach(n => n && blob(n).catch(() => {})); blob(SHOW.song).catch(() => {}); }, 5000);
+  const need = ['roar', 'laugh1', 'laugh2', 'laugh3', 'laugh4', 'clap', 'applause', 'cheer', 'aww', 'ouch', 'drumroll', 'fanfare', 'sting', 'newsflip', 'page', 'win', 'rimshot', 'sparkle', 'shutter', 'clunk', 'tick']; setTimeout(() => { need.forEach(f => load(`a/${f}.mp3`).catch(() => {})); blob('a/m526.mp3'); blob('a/m40.mp3'); }, 300); setTimeout(() => { Object.keys(H).forEach(n => blob(`a/h${n}.mp3`).catch(() => {})); Object.values(SHOW.notes).forEach(n => n && blob(n).catch(() => {})); blob(SHOW.song).catch(() => {}); }, 5000);
   if (FM.force) { ['rain', 'fire1', 'fire2', 'hiss', 'whistle'].forEach(n => loop(n, `a/${n}.mp3`)); setVol(.8); $('#door').classList.add('off'); Object.assign(S, { exp: 1, win: 1, fire: 1, power: 1 }); } else await intro(); evening(); };
 Object.assign(FM, { heard, S, cam, get F() { return F; }, skip: () => leave?.(), jump: id => { STATIONS.forEach(s => { if (s[1] === id) heard.delete(id); else heard.add(s[1]); }); } });
 })();
