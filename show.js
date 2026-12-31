@@ -8,11 +8,11 @@ const SHOW = {
   /* photo, where the faces are, front, what really happened */
   photos: [
     ['p/best.jpg', '50% 42%', 'Two soulmates and one dessert.', 'The dessert was for sharing. The dessert was not shared.'],
-    ['p/11.2.jpg', '60% 50%', 'She has never looked happier.', 'She had just won an argument.'],
+    ['p/11.2.jpg', '60% 50%', 'How we each say goodbye.', 'She cries. He laughs. It means exactly the same thing.', 'aww'],
     ['p/9.jpg', '40% 30%', 'He looked at it with love in his eyes.', 'The pizza. We mean the pizza.'],
-    ['p/11.jpg', '60% 50%', '"I\'ll be ready in five minutes."', 'This was minute forty-five.'],
+    ['p/11.jpg', '60% 50%', '"I\'ll be ready in five minutes."', 'She meant: "I\'ll get ready every five minutes." Freaking diva.'],
     ['p/9.1.jpg', '45% 35%', 'He said: smile!', 'She said: speak to my lawyer.'],
-    ['p/11.1.jpg', '48% 50%', 'So calm. So peaceful.', 'Nobody had asked "where do we eat?" yet.'],
+    ['p/11.1.jpg', '48% 50%', 'So calm. So peaceful.', 'Neither of them could leave. So they stayed until the sun came up, together.', 'aww'],
     ['p/12.jpg', '50% 55%', 'The champions.', 'The score has been removed to protect Youssef.']
   ],
   cursed: ['p/cursed.jpg', '50% 45%', 'Our last day before your flight. I was hiding how much it hurt. I haven\'t seen you since.']
