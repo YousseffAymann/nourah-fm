@@ -235,12 +235,16 @@ const SHOWS = {
     r = receipt(); r.add('Your calls', 'h'); const C = [0, ['Actual talking', 45], ['Staring at ceilings', 25], ['"Can you hear me?"', 15], ['Saying goodnight', 10], ['"You hang up first"', 5]];
     await say('08', { onCue(i) { if (C[i]) r.add(`<span>${C[i][0]}</span><b>${C[i][1]}%</b>`, i === 1 ? 'r' : ''); if (i === 6) { r.add('<span>Hung up first</span><b>nobody</b>', 'r'); } } }); r.add('Thank you for never hanging up', 'c r'); await wait(1700); clear();
 
-    const q = el('duel', '<h2>Who loves the other more?</h2><button class="btn" id="no" style="left:5%;top:42%">Nourah</button><button class="btn" id="yes" style="left:calc(95% - 116px);top:42%">Youssef</button><p></p>'); props.append(q);
-    const no = $('#no'), yes = $('#yes'), note = q.querySelector('p'); let k = 0; const lines = ['Oops.', 'Technical issue.', 'So close.', 'That button is shy.', 'Try the other one.', 'Fine. We fixed it.'];
-    const picked = keep(new Promise(done => { yes.onclick = done;
-      const dodge = e => { e.preventDefault(); if (k >= 6) return done(); note.textContent = lines[k++]; fx('tick', { v: .8, rate: .6 + k * .1 }); if (k === 2 || k === 4) crowd('laugh1'); const w = q.clientWidth - no.offsetWidth, h = q.clientHeight - no.offsetHeight - 40; let x, y, n = 0; do { x = Math.random() * w; y = 90 + Math.random() * (h - 90); } while (n++ < 40 && Math.hypot(x - no.offsetLeft, y - no.offsetTop) < 110); no.style.left = x + 'px'; no.style.top = y + 'px'; no.style.zIndex = 2; if (k === 6) { setTimeout(() => { no.textContent = 'Youssef'; }, 250); crowd('laugh2'); } };
+    const q = el('duel', '<h2>Who loves the other more?</h2><button class="btn" id="yes" style="left:5%;top:42%">Nourah</button><button class="btn" id="no" style="left:calc(95% - 116px);top:42%">Youssef</button><p></p>'); props.append(q);
+    const no = $('#no'), yes = $('#yes'), note = q.querySelector('p'); let k = 0, ran = 0; const lines = ['Oops.', 'Technical issue.', 'So close.', 'That button is shy.', 'Try the other one.', 'It has a flight to catch.', 'Still no.', 'Nourah, there are two buttons.', 'It can do this all night.', 'The other one is right there.'];
+    const picked = keep(new Promise(done => { yes.onclick = () => { if (performance.now() - ran > 450) done(); };
+      /* Youssef never gets caught, and never stops on or near the other button */
+      const dodge = e => { e.preventDefault(); ran = performance.now(); note.textContent = lines[k++ % lines.length]; fx('tick', { v: .8, rate: .6 + (k % 7) * .1 }); if (k === 2 || k === 4) crowd('laugh1'); else if (k > 4 && k % 5 === 1) crowd('laugh2');
+        const bw = no.offsetWidth, bh = no.offsetHeight, w = q.clientWidth - bw, h = q.clientHeight - bh - 40, top = q.querySelector('h2').offsetHeight + 14, G = 26; let best = null, far = -1;
+        for (let n = 0; n < 80; n++) { const x = Math.random() * w, y = top + Math.random() * Math.max(0, h - top); if (x < yes.offsetLeft + yes.offsetWidth + G && x + bw + G > yes.offsetLeft && y < yes.offsetTop + yes.offsetHeight + G && y + bh + G > yes.offsetTop) continue; const d = Math.hypot(x - no.offsetLeft, y - no.offsetTop); if (d > far) { far = d; best = [x, y]; } if (d > 120 && n > 3) { best = [x, y]; break; } }
+        if (best) { no.style.left = best[0] + 'px'; no.style.top = best[1] + 'px'; } };
       no.addEventListener('pointerdown', dodge); no.addEventListener('click', e => { if (e.detail === 0) dodge(e); }); }));
-    say('09'); await picked; tok = {}; stopVoice(); hush(); T = tok; note.textContent = ''; q.querySelector('h2').textContent = 'Correct. Youssef loves Nourah more.'; no.remove(); yes.remove(); fx('win', { v: .7, bus: crowdBus }); crowd('roar'); fx('sparkle', { v: .6 }); await wait(4300);
+    say('09'); await picked; tok = {}; stopVoice(); hush(); T = tok; note.textContent = 'The buttons were completely fair.'; q.querySelector('h2').textContent = 'Correct. Nourah loves Youssef more.'; no.remove(); yes.remove(); fx('win', { v: .7, bus: crowdBus }); crowd('roar'); fx('sparkle', { v: .6 }); await wait(4300);
   },
   async photos() {
     await onAir(); muBed = .55; to(S, { dim: .8 }, 2500);
